@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{{PAGE_TITLE}}（A4 打印版）</title>
+<style>
+  :root {
+    --paper: #ffffff;
+    --desk: #e5e7eb;
+    --ink: #111827;
+    --ink-2: #374151;
+    --ink-3: #6b7280;
+    --rule: #cbd5e1;
+    --rule-light: #e2e8f0;
+    --tint: #f8fafc;
+    --tint-strong: #f1f5f9;
+    --accent: #1e3a5f;
+    --accent-soft: #eff6ff;
+    --warn: #9a3412;
+    --warn-soft: #fff7ed;
+    --ok: #166534;
+    --ok-soft: #f0fdf4;
+    --font-sans: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+
+  html, body {
+    background: var(--desk);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .toolbar {
+    position: fixed;
+    top: 14px;
+    right: 18px;
+    z-index: 100;
+    display: flex;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 6px 10px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+    font-size: 12px;
+    align-items: center;
+  }
+  .toolbar span { color: var(--ink-3); }
+  .toolbar button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+
+  .stage {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    padding: 20px;
+  }
+
+  .sheet {
+    width: 297mm;
+    height: 210mm;
+    background: var(--paper);
+    padding: 7.2mm 8.5mm 6.5mm 8.5mm;
+    box-shadow: 0 8px 30px rgba(15, 23, 42, 0.14);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding-bottom: 4px;
+    border-bottom: 1.8px solid var(--ink);
+    margin-bottom: 5.5px;
+    flex-shrink: 0;
+  }
+  .header-left h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.35px; color: var(--ink); line-height: 1.18; }
+  .header-left .subtitle { font-size: 8.6px; color: var(--ink-3); margin-top: 2px; }
+  .header-right { text-align: right; font-size: 8.2px; color: var(--ink-2); line-height: 1.38; }
+  .header-right .tag {
+    display: inline-block;
+    border: 1px solid var(--ink);
+    padding: 1px 6px;
+    font-weight: 700;
+    font-size: 7.6px;
+    letter-spacing: 0.45px;
+    margin-bottom: 1.5px;
+  }
+
+  .grid-4 {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.06fr) minmax(0, 1.00fr) minmax(0, 0.98fr);
+    gap: 0;
+    min-height: 0;
+    width: 100%;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    padding: 0 7px;
+    border-right: 0.75px solid var(--rule);
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    gap: 6.5px;
+  }
+  .col:first-child { padding-left: 0; }
+  .col:last-child { padding-right: 0; border-right: none; }
+
+  .col-head {
+    display: flex;
+    align-items: center;
+    gap: 4.5px;
+    padding-bottom: 3px;
+    border-bottom: 1.2px solid var(--accent);
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .col-num {
+    background: var(--accent);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 2px;
+    line-height: 1.28;
+    flex-shrink: 0;
+  }
+  .col-title {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .block { display: flex; flex-direction: column; gap: 3.2px; }
+  .block-sep { border-top: 0.6px dashed var(--rule); padding-top: 5px; }
+  .block-title {
+    font-size: 8.9px;
+    font-weight: 700;
+    color: var(--accent);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px;
+  }
+  .block-title .sub-label {
+    font-size: 7.2px;
+    font-weight: 600;
+    color: var(--ink-3);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .fig-box {
+    background: var(--tint);
+    border: 0.75px solid var(--rule-light);
+    border-radius: 3px;
+    padding: 3.5px 4.5px;
+  }
+  .fig-box svg { display: block; width: 100%; height: auto; }
+
+  .note { font-size: 8.1px; line-height: 1.44; color: var(--ink-2); }
+  .note strong { color: var(--ink); font-weight: 600; }
+
+  .bullets { list-style: none; display: flex; flex-direction: column; gap: 3.6px; }
+  .bullets li { font-size: 8.1px; line-height: 1.44; color: var(--ink-2); padding-left: 8.5px; position: relative; }
+  .bullets li::before { content: "▪"; position: absolute; left: 0; top: 0; color: var(--accent); font-size: 6.8px; }
+  .bullets li strong { color: var(--ink); font-weight: 600; }
+
+  .formula-strip {
+    background: var(--tint-strong);
+    border-left: 2.2px solid var(--accent);
+    padding: 4px 6px;
+    font-size: 7.9px;
+    line-height: 1.45;
+    color: var(--ink);
+  }
+  .formula-strip.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  .formula-strip.ok { background: var(--ok-soft); border-left-color: var(--ok); }
+
+  .code-inline {
+    font-family: var(--font-mono);
+    font-size: 7.3px;
+    font-weight: 600;
+    color: var(--accent);
+    background: #eef2f6;
+    padding: 0 3px;
+    border-radius: 2px;
+  }
+
+  .mini-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4.5px; }
+  .mini-grid-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+  .mini-card {
+    border: 0.75px solid var(--rule-light);
+    background: var(--tint);
+    border-radius: 3px;
+    padding: 4px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .mini-card-title {
+    font-size: 7.7px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .mini-card-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-card-title .pill {
+    font-family: var(--font-mono);
+    font-size: 6.4px;
+    font-weight: 600;
+    color: var(--accent);
+    border: 0.6px solid var(--accent);
+    padding: 0.2px 2.8px;
+    border-radius: 2px;
+    line-height: 1.2;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .mini-card-title .pill.warn-pill { color: var(--warn); border-color: var(--warn); }
+  .mini-card-desc { font-size: 7.4px; line-height: 1.38; color: var(--ink-2); }
+
+  .script-box {
+    border: 0.85px solid var(--accent);
+    background: var(--accent-soft);
+    border-radius: 3px;
+    padding: 5px 6.5px;
+    font-size: 7.8px;
+    line-height: 1.46;
+    color: var(--ink);
+  }
+  .script-box strong { color: var(--accent); }
+
+  table.ref-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.3px;
+    line-height: 1.34;
+    margin-top: auto;
+  }
+  table.ref-table caption {
+    caption-side: top;
+    text-align: left;
+    font-size: 8.1px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 2.5px;
+  }
+  table.ref-table th {
+    background: var(--tint-strong);
+    color: var(--ink);
+    font-weight: 700;
+    text-align: left;
+    padding: 2.8px 3.5px;
+    border-top: 1.1px solid var(--ink);
+    border-bottom: 0.75px solid var(--ink);
+  }
+  table.ref-table td {
+    padding: 2.6px 3.5px;
+    border-bottom: 0.5px solid var(--rule-light);
+    color: var(--ink-2);
+    vertical-align: top;
+    word-break: break-word;
+  }
+  table.ref-table tbody tr:last-child td { border-bottom: 1.1px solid var(--ink); }
+  table.ref-table td:first-child { font-weight: 700; color: var(--ink); }
+
+  .footer {
+    margin-top: 5px;
+    padding-top: 3.5px;
+    border-top: 1.1px solid var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 7.2px;
+    color: var(--ink-2);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  .footer .legend-items { display: flex; flex-wrap: wrap; gap: 8px; }
+  .footer .legend-items span strong { font-family: var(--font-mono); color: var(--ink); }
+  .footer .source-note { white-space: nowrap; color: var(--ink-3); }
+
+  @media print {
+    html, body { background: #ffffff !important; width: 297mm; margin: 0; padding: 0; }
+    .toolbar { display: none !important; }
+    .stage { padding: 0; gap: 0; min-height: 0; display: block; }
+    .sheet {
+      box-shadow: none;
+      margin: 0;
+      width: 297mm;
+      height: 210mm;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+    .sheet:last-child { page-break-after: avoid; break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <span>A4 横版（黑白/彩色激光打印友好）</span>
+  <button onclick="window.print()">打印 / 导出 PDF</button>
+</div>
+
+<div class="stage">
+  <!-- 单页保留 1 个 <main class="sheet">；双面打印复制第 2 个 <main class="sheet"> -->
+  <main class="sheet">
+    <header class="header">
+      <div class="header-left">
+        <h1>{{MAIN_HEADING}}</h1>
+        <div class="subtitle">{{SUBTITLE_CAUSAL_CHAIN}}</div>
+      </div>
+      <div class="header-right">
+        <div class="tag">ENGINEERING REFERENCE · A4 LANDSCAPE</div>
+        <div>{{RIGHT_META}}</div>
+      </div>
+    </header>
+
+    <section class="grid-4">
+      <article class="col">
+        <div class="col-head"><span class="col-num">01</span><h2 class="col-title">{{COL_1_TITLE}}</h2></div>
+      </article>
+      <article class="col">
+        <div class="col-head"><span class="col-num">02</span><h2 class="col-title">{{COL_2_TITLE}}</h2></div>
+      </article>
+      <article class="col">
+        <div class="col-head"><span class="col-num">03</span><h2 class="col-title">{{COL_3_TITLE}}</h2></div>
+      </article>
+      <article class="col">
+        <div class="col-head"><span class="col-num">04</span><h2 class="col-title">{{COL_4_TITLE}}</h2></div>
+      </article>
+    </section>
+
+    <footer class="footer">
+      <div class="legend-items">
+        <span><strong>KEY</strong> {{LEGEND_ITEMS}}</span>
+      </div>
+      <div class="source-note">{{FOOTER_NOTE}}</div>
+    </footer>
+  </main>
+</div>
+
+</body>
+</html>

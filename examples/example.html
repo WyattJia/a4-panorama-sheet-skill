@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Linux 高并发网络栈与 TCP 调优全景图（A4 打印版）</title>
+<style>
+  :root {
+    --paper: #ffffff;
+    --desk: #e5e7eb;
+    --ink: #111827;
+    --ink-2: #374151;
+    --ink-3: #6b7280;
+    --rule: #cbd5e1;
+    --rule-light: #e2e8f0;
+    --tint: #f8fafc;
+    --tint-strong: #f1f5f9;
+    --accent: #1e3a5f;
+    --accent-soft: #eff6ff;
+    --warn: #9a3412;
+    --warn-soft: #fff7ed;
+    --ok: #166534;
+    --ok-soft: #f0fdf4;
+    --font-sans: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Helvetica Neue", sans-serif;
+    --font-mono: "SF Mono", "Menlo", "Consolas", "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  @page {
+    size: A4 landscape;
+    margin: 0;
+  }
+
+  html, body {
+    background: var(--desk);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .toolbar {
+    position: fixed;
+    top: 14px;
+    right: 18px;
+    z-index: 100;
+    display: flex;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 6px 10px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+    font-size: 12px;
+    align-items: center;
+  }
+  .toolbar span { color: var(--ink-3); }
+  .toolbar button {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+
+  .stage {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    padding: 20px;
+  }
+
+  .sheet {
+    width: 297mm;
+    height: 210mm;
+    background: var(--paper);
+    padding: 7.2mm 8.5mm 6.5mm 8.5mm;
+    box-shadow: 0 8px 30px rgba(15, 23, 42, 0.14);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    padding-bottom: 4px;
+    border-bottom: 1.8px solid var(--ink);
+    margin-bottom: 5.5px;
+    flex-shrink: 0;
+  }
+  .header-left h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.35px; color: var(--ink); line-height: 1.18; }
+  .header-left .subtitle { font-size: 8.6px; color: var(--ink-3); margin-top: 2px; }
+  .header-right { text-align: right; font-size: 8.2px; color: var(--ink-2); line-height: 1.38; }
+  .header-right .tag {
+    display: inline-block;
+    border: 1px solid var(--ink);
+    padding: 1px 6px;
+    font-weight: 700;
+    font-size: 7.6px;
+    letter-spacing: 0.45px;
+    margin-bottom: 1.5px;
+  }
+
+  .grid-4 {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.06fr) minmax(0, 1.00fr) minmax(0, 0.98fr);
+    gap: 0;
+    min-height: 0;
+    width: 100%;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    padding: 0 7px;
+    border-right: 0.75px solid var(--rule);
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    gap: 6px;
+  }
+  .col:first-child { padding-left: 0; }
+  .col:last-child { padding-right: 0; border-right: none; }
+
+  .col-head {
+    display: flex;
+    align-items: center;
+    gap: 4.5px;
+    padding-bottom: 3px;
+    border-bottom: 1.2px solid var(--accent);
+    flex-shrink: 0;
+    min-width: 0;
+  }
+  .col-num {
+    background: var(--accent);
+    color: #fff;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 2px;
+    line-height: 1.28;
+    flex-shrink: 0;
+  }
+  .col-title {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .block { display: flex; flex-direction: column; gap: 3px; }
+  .block-sep { border-top: 0.6px dashed var(--rule); padding-top: 4.5px; }
+  .block-title {
+    font-size: 8.8px;
+    font-weight: 700;
+    color: var(--accent);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px;
+  }
+  .block-title .sub-label {
+    font-size: 7.1px;
+    font-weight: 600;
+    color: var(--ink-3);
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .fig-box {
+    background: var(--tint);
+    border: 0.75px solid var(--rule-light);
+    border-radius: 3px;
+    padding: 3.5px 4.5px;
+  }
+  .fig-box svg { display: block; width: 100%; height: auto; }
+
+  .note { font-size: 7.95px; line-height: 1.42; color: var(--ink-2); }
+  .note strong { color: var(--ink); font-weight: 600; }
+
+  .bullets { list-style: none; display: flex; flex-direction: column; gap: 3.2px; }
+  .bullets li { font-size: 7.95px; line-height: 1.42; color: var(--ink-2); padding-left: 8.5px; position: relative; }
+  .bullets li::before { content: "▪"; position: absolute; left: 0; top: 0; color: var(--accent); font-size: 6.8px; }
+  .bullets li strong { color: var(--ink); font-weight: 600; }
+
+  .formula-strip {
+    background: var(--tint-strong);
+    border-left: 2.2px solid var(--accent);
+    padding: 4px 6px;
+    font-size: 7.75px;
+    line-height: 1.43;
+    color: var(--ink);
+  }
+  .formula-strip.warn { background: var(--warn-soft); border-left-color: var(--warn); }
+  .formula-strip.ok { background: var(--ok-soft); border-left-color: var(--ok); }
+
+  .code-inline {
+    font-family: var(--font-mono);
+    font-size: 7.1px;
+    font-weight: 600;
+    color: var(--accent);
+    background: #eef2f6;
+    padding: 0 2.5px;
+    border-radius: 2px;
+  }
+
+  .mini-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4.5px; }
+  .mini-card {
+    border: 0.75px solid var(--rule-light);
+    background: var(--tint);
+    border-radius: 3px;
+    padding: 4px 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .mini-card-title {
+    font-size: 7.65px;
+    font-weight: 700;
+    color: var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .mini-card-title span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-card-title .pill {
+    font-family: var(--font-mono);
+    font-size: 6.2px;
+    font-weight: 600;
+    color: var(--accent);
+    border: 0.6px solid var(--accent);
+    padding: 0.2px 2.6px;
+    border-radius: 2px;
+    line-height: 1.2;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .mini-card-title .pill.warn-pill { color: var(--warn); border-color: var(--warn); }
+  .mini-card-desc { font-size: 7.3px; line-height: 1.37; color: var(--ink-2); }
+
+  table.ref-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.2px;
+    line-height: 1.32;
+    margin-top: auto;
+  }
+  table.ref-table caption {
+    caption-side: top;
+    text-align: left;
+    font-size: 8.0px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 2.5px;
+  }
+  table.ref-table th {
+    background: var(--tint-strong);
+    color: var(--ink);
+    font-weight: 700;
+    text-align: left;
+    padding: 2.6px 3.4px;
+    border-top: 1.1px solid var(--ink);
+    border-bottom: 0.75px solid var(--ink);
+  }
+  table.ref-table td {
+    padding: 2.5px 3.4px;
+    border-bottom: 0.5px solid var(--rule-light);
+    color: var(--ink-2);
+    vertical-align: top;
+    word-break: break-word;
+  }
+  table.ref-table tbody tr:last-child td { border-bottom: 1.1px solid var(--ink); }
+  table.ref-table td:first-child { font-weight: 700; color: var(--ink); }
+
+  .footer {
+    margin-top: 5px;
+    padding-top: 3.5px;
+    border-top: 1.1px solid var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 7.1px;
+    color: var(--ink-2);
+    flex-shrink: 0;
+    gap: 8px;
+  }
+  .footer .legend-items { display: flex; flex-wrap: wrap; gap: 7px; }
+  .footer .legend-items span strong { font-family: var(--font-mono); color: var(--ink); }
+  .footer .source-note { white-space: nowrap; color: var(--ink-3); font-family: var(--font-mono); }
+
+  @media print {
+    html, body { background: #ffffff !important; width: 297mm; margin: 0; padding: 0; }
+    .toolbar { display: none !important; }
+    .stage { padding: 0; gap: 0; min-height: 0; display: block; }
+    .sheet {
+      box-shadow: none;
+      margin: 0;
+      width: 297mm;
+      height: 210mm;
+      overflow: hidden;
+      page-break-after: always;
+      break-after: page;
+    }
+    .sheet:last-child { page-break-after: avoid; break-after: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <span>A4 横版（黑白/彩色激光打印友好）</span>
+  <button onclick="window.print()">打印 / 导出 PDF</button>
+</div>
+
+<div class="stage">
+  <main class="sheet">
+    <header class="header">
+      <div class="header-left">
+        <h1>Linux 高并发网络栈与 TCP 调优全景图</h1>
+        <div class="subtitle">网卡收包与软中断路径 → TCP 握手与双队列模型 → 拥塞控制与吞吐瓶颈 → 内核调优红线与排障决策</div>
+      </div>
+      <div class="header-right">
+        <div class="tag">ENGINEERING REFERENCE · A4 LANDSCAPE</div>
+        <div>KERNEL 5.x / 6.x · TCP/IP STACK · PRODUCTION TUNING</div>
+      </div>
+    </header>
+
+    <section class="grid-4">
+
+      <!-- COLUMN 01 -->
+      <article class="col">
+        <div class="col-head"><span class="col-num">01</span><h2 class="col-title">收包路径与软中断边界</h2></div>
+
+        <div class="block">
+          <div class="block-title"><span>内核收包全链路与丢包关口</span><span class="sub-label">RX PATH</span></div>
+          <div class="fig-box">
+            <svg viewBox="0 0 248 128" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 z" fill="#1e3a5f"/>
+                </marker>
+              </defs>
+              <!-- Layer 1: Hardware / DMA -->
+              <rect x="2" y="3" width="244" height="29" rx="2" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.6" stroke-dasharray="2,1.5"/>
+              <text x="6" y="10.5" font-size="5.2" fill="#6b7280" font-family="monospace">HARDWARE / DMA</text>
+              <rect x="6" y="14" width="66" height="14.5" rx="2" fill="#eff6ff" stroke="#1e3a5f" stroke-width="0.7"/>
+              <text x="39" y="23.2" text-anchor="middle" font-size="6.0" font-weight="700" fill="#111827">NIC + RSS多队列</text>
+              <line x1="72" y1="21.2" x2="84" y2="21.2" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+              <rect x="85" y="14" width="70" height="14.5" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.7"/>
+              <text x="120" y="23.2" text-anchor="middle" font-size="6.0" font-weight="700" fill="#111827">RX Ring (DMA)</text>
+              <line x1="155" y1="21.2" x2="167" y2="21.2" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+              <rect x="168" y="14" width="74" height="14.5" rx="2" fill="#fff7ed" stroke="#9a3412" stroke-width="0.7"/>
+              <text x="205" y="23.2" text-anchor="middle" font-size="5.9" font-weight="700" fill="#9a3412">HardIRQ 触发轮询</text>
+
+              <!-- Down arrow -->
+              <line x1="205" y1="28.5" x2="205" y2="46.5" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+
+              <!-- Layer 2: Kernel SoftIRQ -->
+              <rect x="2" y="36" width="244" height="54" rx="2" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.6" stroke-dasharray="2,1.5"/>
+              <text x="6" y="43.5" font-size="5.2" fill="#6b7280" font-family="monospace">KERNEL NETSTACK (SOFTIRQ)</text>
+              <rect x="128" y="47.5" width="114" height="15" rx="2" fill="#1e3a5f"/>
+              <text x="185" y="57" text-anchor="middle" font-size="6.0" font-weight="700" fill="#ffffff">ksoftirqd / NAPI Poll</text>
+              <line x1="128" y1="55" x2="112" y2="55" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+              <rect x="6" y="47.5" width="105" height="15" rx="2" fill="#eff6ff" stroke="#1e3a5f" stroke-width="0.7"/>
+              <text x="58.5" y="57" text-anchor="middle" font-size="6.0" font-weight="700" fill="#111827">GRO 聚合 → sk_buff 分配</text>
+
+              <line x1="58.5" y1="62.5" x2="58.5" y2="70.5" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+              <rect x="6" y="71.5" width="105" height="15" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.7"/>
+              <text x="58.5" y="81" text-anchor="middle" font-size="6.0" font-weight="700" fill="#111827">Netfilter / IP / TCP 协议栈</text>
+              <line x1="111" y1="79" x2="127" y2="79" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+              <rect x="128" y="71.5" width="114" height="15" rx="2" fill="#fff7ed" stroke="#9a3412" stroke-width="0.7"/>
+              <text x="185" y="81" text-anchor="middle" font-size="6.0" font-weight="700" fill="#9a3412">Socket Recv Buffer (rmem)</text>
+
+              <!-- Down arrow to user space -->
+              <line x1="185" y1="86.5" x2="185" y2="103.5" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr1)"/>
+
+              <!-- Layer 3: User space -->
+              <rect x="2" y="94" width="244" height="31" rx="2" fill="#f0fdf4" stroke="#166534" stroke-width="0.6"/>
+              <text x="6" y="101.5" font-size="5.2" fill="#166534" font-family="monospace">USER SPACE</text>
+              <rect x="128" y="104.5" width="114" height="17" rx="2" fill="#ffffff" stroke="#166534" stroke-width="0.7"/>
+              <text x="185" y="115" text-anchor="middle" font-size="6.0" font-weight="700" fill="#166534">epoll_wait 唤醒 → read()</text>
+              <line x1="128" y1="113" x2="112" y2="113" stroke="#166534" stroke-width="0.8" marker-end="url(#arr1)"/>
+              <rect x="6" y="104.5" width="105" height="17" rx="2" fill="#ffffff" stroke="#9a3412" stroke-width="0.7" stroke-dasharray="2,1"/>
+              <text x="58.5" y="111.8" text-anchor="middle" font-size="5.5" font-weight="700" fill="#9a3412">丢包三关口: Ring / SoftIRQ</text>
+              <text x="58.5" y="118.8" text-anchor="middle" font-size="5.4" fill="#9a3412">/ RecvQ 满均静默丢弃</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="formula-strip">
+          <strong>线速物理约束</strong>：10GbE 64B 小包线速 ≈ <span class="code-inline">14.88 Mpps</span>，单包预算仅 <strong>67 ns</strong>。单次 NAPI 受限于 <span class="code-inline">netdev_budget=300</span> 与 <span class="code-inline">2ms</span> 超时，耗尽即切出防 CPU 饿死。
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>多核扩展与数据面减负</span><span class="sub-label">SCALING</span></div>
+          <ul class="bullets">
+            <li><strong>RSS 硬件多队列</strong>：网卡按四元组哈希分流至多 RX 队列并绑定不同 CPU 核；单队列云网卡可用 <span class="code-inline">RPS/RFS</span> 软件跨核分发。</li>
+            <li><strong>GRO / TSO 硬件卸载</strong>：收包侧 GRO 聚合连续小帧入栈，发包侧 TSO/GSO 推迟至网卡切分，显著压低 <span class="code-inline">sk_buff</span> 开销。</li>
+            <li><strong>零拷贝与异步 I/O</strong>：转发/大文件用 <span class="code-inline">sendfile</span> / <span class="code-inline">splice</span> / <span class="code-inline">io_uring</span> 消除内核态↔用户态内存拷贝及 syscall 切换。</li>
+          </ul>
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>绑核隔离与内核前置旁路</span><span class="sub-label">IRQ &amp; XDP</span></div>
+          <div class="mini-grid">
+            <div class="mini-card">
+              <div class="mini-card-title"><span>IRQ 亲和绑核</span><span class="pill">同 NUMA</span></div>
+              <div class="mini-card-desc">低延迟网关可停 <span class="code-inline">irqbalance</span>，按网卡队列固定绑物理核，杜绝跨 NUMA 缓存失效。</div>
+            </div>
+            <div class="mini-card">
+              <div class="mini-card-title"><span>XDP / eBPF</span><span class="pill">千万 PPS</span></div>
+              <div class="mini-card-desc">在驱动分配 <span class="code-inline">sk_buff</span> 前直接丢弃或转发报文，适合 DDoS 清洗与四层 LB。</div>
+            </div>
+          </div>
+          <div class="note">
+            <strong>突发缓冲</strong>：<span class="code-inline">netdev_max_backlog</span> 控单核软中断队列深度（默认 1000），突发高 PPS 场景建议扩至 <strong>16384</strong>。
+          </div>
+        </div>
+
+        <table class="ref-table">
+          <caption>收包链路丢包定位速查表</caption>
+          <thead>
+            <tr><th style="width:23%">观测关口</th><th style="width:37%">核心指标 / 命令</th><th style="width:40%">根因与调优动作</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>网卡 Ring</td><td><span class="code-inline">ethtool -S</span> rx_missed</td><td>软中断消费慢；扩 Ring 并绑核</td></tr>
+            <tr><td>SoftIRQ</td><td><span class="code-inline">/proc/net/softnet_stat</span></td><td>2/3列涨=丢包/超预算；扩 budget</td></tr>
+            <tr><td>Socket 队列</td><td><span class="code-inline">nstat</span> TCPRcvQDrop</td><td>应用读慢或 rmem 小；优消费循环</td></tr>
+            <tr><td>连接跟踪</td><td><span class="code-inline">nf_conntrack</span> full</td><td>短连接打满表；扩表或置 NOTRACK</td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <!-- COLUMN 02 -->
+      <article class="col">
+        <div class="col-head"><span class="col-num">02</span><h2 class="col-title">三次握手、双队列与状态演进</h2></div>
+
+        <div class="block">
+          <div class="block-title"><span>半连接 / 全连接双队列溢出模型</span><span class="sub-label">HANDSHAKE</span></div>
+          <div class="fig-box">
+            <svg viewBox="0 0 248 106" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 z" fill="#1e3a5f"/>
+                </marker>
+                <marker id="arrw2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 z" fill="#9a3412"/>
+                </marker>
+              </defs>
+              <!-- Client -->
+              <rect x="4" y="14" width="38" height="36" rx="2" fill="#eff6ff" stroke="#1e3a5f" stroke-width="0.75"/>
+              <text x="23" y="30" text-anchor="middle" font-size="6.1" font-weight="700" fill="#111827">Client</text>
+              <text x="23" y="40" text-anchor="middle" font-size="5.4" fill="#6b7280">connect()</text>
+
+              <!-- SYN arrow -->
+              <line x1="42" y1="24" x2="62" y2="24" stroke="#1e3a5f" stroke-width="0.85" marker-end="url(#arr2)"/>
+              <text x="52" y="20.5" text-anchor="middle" font-size="5.5" font-weight="700" fill="#1e3a5f">SYN</text>
+
+              <!-- SYN Queue -->
+              <rect x="64" y="8" width="66" height="44" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.8"/>
+              <rect x="64" y="8" width="66" height="12" rx="1" fill="#1e3a5f"/>
+              <text x="97" y="16" text-anchor="middle" font-size="5.9" font-weight="700" fill="#ffffff">SYN 半连接队列</text>
+              <text x="97" y="29" text-anchor="middle" font-size="5.6" fill="#374151">状态: SYN_RECV</text>
+              <text x="97" y="38.5" text-anchor="middle" font-size="5.3" fill="#6b7280">容量受 max_syn_backlog</text>
+              <text x="97" y="46.5" text-anchor="middle" font-size="5.3" fill="#6b7280">与 somaxconn 约束</text>
+
+              <!-- ACK arrow -->
+              <line x1="130" y1="28" x2="147" y2="28" stroke="#1e3a5f" stroke-width="0.85" marker-end="url(#arr2)"/>
+              <text x="138.5" y="24.5" text-anchor="middle" font-size="5.5" font-weight="700" fill="#1e3a5f">ACK</text>
+
+              <!-- Accept Queue -->
+              <rect x="149" y="8" width="64" height="44" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.8"/>
+              <rect x="149" y="8" width="64" height="12" rx="1" fill="#1e3a5f"/>
+              <text x="181" y="16" text-anchor="middle" font-size="5.9" font-weight="700" fill="#ffffff">Accept 全连接队列</text>
+              <text x="181" y="29" text-anchor="middle" font-size="5.6" fill="#374151">状态: ESTABLISHED</text>
+              <text x="181" y="38.5" text-anchor="middle" font-size="5.3" fill="#6b7280">上限 = min(backlog,</text>
+              <text x="181" y="46.5" text-anchor="middle" font-size="5.3" fill="#6b7280">net.core.somaxconn)</text>
+
+              <!-- accept() -->
+              <line x1="213" y1="28" x2="225" y2="28" stroke="#166534" stroke-width="0.85" marker-end="url(#arr2)"/>
+              <rect x="226" y="14" width="20" height="36" rx="2" fill="#f0fdf4" stroke="#166534" stroke-width="0.7"/>
+              <text x="236" y="30" text-anchor="middle" font-size="5.5" font-weight="700" fill="#166534">App</text>
+              <text x="236" y="39" text-anchor="middle" font-size="5.0" fill="#166534">acc()</text>
+
+              <!-- Overflow warnings -->
+              <line x1="97" y1="52" x2="97" y2="66" stroke="#9a3412" stroke-width="0.8" stroke-dasharray="2,1" marker-end="url(#arrw2)"/>
+              <line x1="181" y1="52" x2="181" y2="66" stroke="#9a3412" stroke-width="0.8" stroke-dasharray="2,1" marker-end="url(#arrw2)"/>
+
+              <rect x="4" y="68" width="240" height="34" rx="2" fill="#fff7ed" stroke="#9a3412" stroke-width="0.7"/>
+              <text x="124" y="78" text-anchor="middle" font-size="5.8" font-weight="700" fill="#9a3412">队列满溢出：默认静默丢弃（客户端重传 SYN/ACK 卡顿 1s→3s→7s）</text>
+              <text x="124" y="88" text-anchor="middle" font-size="5.5" fill="#374151">tcp_abort_on_overflow=1 回 RST 快速失败 · SYN 满可由 syncookies 兜底</text>
+              <text x="124" y="97.5" text-anchor="middle" font-size="5.4" fill="#1e3a5f" font-family="monospace">ss -lnt: Recv-Q=当前全连接积压数 · Send-Q=全连接上限</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>四大建连与高并发演进机制</span><span class="sub-label">EVOLUTION</span></div>
+          <div class="mini-grid">
+            <div class="mini-card">
+              <div class="mini-card-title"><span>SYN Cookies</span><span class="pill">抗 Flood</span></div>
+              <div class="mini-card-desc">半连接满时无状态编码 ISN 校验 ACK，不占内存防攻击；代价是丢失部分 TCP 选项。</div>
+            </div>
+            <div class="mini-card">
+              <div class="mini-card-title"><span>SO_REUSEPORT</span><span class="pill">多核无锁</span></div>
+              <div class="mini-card-desc">多进程独立监听同 IP:Port，内核哈希分流，根治单 Accept 锁竞争与惊群。</div>
+            </div>
+            <div class="mini-card">
+              <div class="mini-card-title"><span>TCP Fast Open</span><span class="pill">省 1 RTT</span></div>
+              <div class="mini-card-desc">首包 SYN 直接携带数据与 Cookie，高频短连接高 RTT 场景降首包耗时 15–30%。</div>
+            </div>
+            <div class="mini-card">
+              <div class="mini-card-title"><span>TIME_WAIT 复用</span><span class="pill warn-pill">仅客户端</span></div>
+              <div class="mini-card-desc"><span class="code-inline">tcp_tw_reuse=1</span> 配时间戳安全复用超 1s 的 TW 端口，缓解代理/网关端口耗尽。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>四次挥手、保活与孤儿连接</span><span class="sub-label">TEARDOWN</span></div>
+          <ul class="bullets">
+            <li><strong>2MSL (60s) 意义</strong>：兜底末次 ACK 丢失重传，并让旧连接滞留报文消亡；<strong>仅主动关闭方</strong>进入 <span class="code-inline">TIME_WAIT</span>，上游短连接代理最高发。</li>
+            <li><strong>Keepalive 探活</strong>：内核默认空闲 <strong>7200s</strong> 才探活，过 NAT/LB 极易静默断链；长连接服务建议调为 <span class="code-inline">60s / 10s / 3</span>。</li>
+            <li><strong>RST 与孤儿连接</strong>：对已关端口写数据、LB 摘除后端或全连接溢出开 abort 均回 RST；<span class="code-inline">tcp_max_orphans</span> 防脱离进程连接耗尽内存。</li>
+          </ul>
+        </div>
+
+        <table class="ref-table">
+          <caption>高频异常 TCP 状态根因与止血表</caption>
+          <thead>
+            <tr><th style="width:25%">异常状态</th><th style="width:35%">核心诱因</th><th style="width:40%">一线处置动作</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>SYN_RECV</td><td>SYN Flood 或回包不通</td><td>启 <span class="code-inline">tcp_syncookies=1</span>；查路由/防火墙</td></tr>
+            <tr><td>TIME_WAIT</td><td>高频主动断连短连接</td><td>改长连接池；扩 <span class="code-inline">ip_local_port_range</span></td></tr>
+            <tr><td>CLOSE_WAIT</td><td>对端关但本端未 close</td><td>查应用线程阻塞、锁死与连接泄漏</td></tr>
+            <tr><td>FIN_WAIT_2</td><td>本端半关后对端失联</td><td>调低 <span class="code-inline">tcp_fin_timeout</span>（如 15–30s）</td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <!-- COLUMN 03 -->
+      <article class="col">
+        <div class="col-head"><span class="col-num">03</span><h2 class="col-title">吞吐瓶颈与拥塞控制机理</h2></div>
+
+        <div class="block">
+          <div class="block-title"><span>BDP 最优工作点：CUBIC vs BBR</span><span class="sub-label">CONGESTION</span></div>
+          <div class="fig-box">
+            <svg viewBox="0 0 248 122" xmlns="http://www.w3.org/2000/svg">
+              <!-- Plot axes -->
+              <line x1="28" y1="92" x2="238" y2="92" stroke="#111827" stroke-width="0.9"/>
+              <line x1="28" y1="92" x2="28" y2="12" stroke="#111827" stroke-width="0.9"/>
+              <text x="238" y="114" text-anchor="end" font-size="5.5" fill="#374151">在途字节数 Inflight →</text>
+              <text x="24" y="16" text-anchor="end" font-size="5.4" fill="#1e3a5f">吞吐</text>
+              <text x="24" y="24" text-anchor="end" font-size="5.4" fill="#9a3412">RTT</text>
+
+              <!-- Optimal BDP line -->
+              <line x1="104" y1="14" x2="104" y2="92" stroke="#166534" stroke-width="0.8" stroke-dasharray="2.5,2"/>
+              <text x="104" y="102" text-anchor="middle" font-size="5.7" font-weight="700" fill="#166534">BDP 最优</text>
+
+              <!-- Buffer full / loss line -->
+              <line x1="196" y1="14" x2="196" y2="92" stroke="#9a3412" stroke-width="0.8" stroke-dasharray="2.5,2"/>
+              <text x="196" y="102" text-anchor="middle" font-size="5.6" font-weight="700" fill="#9a3412">Buffer 满丢包</text>
+
+              <!-- Throughput curve (blue) -->
+              <path d="M28,90 L104,30 L228,30" fill="none" stroke="#1e3a5f" stroke-width="1.4"/>
+              <text x="48" y="54" font-size="5.5" font-weight="700" fill="#1e3a5f">应用受限区</text>
+              <text x="150" y="24.5" text-anchor="middle" font-size="5.5" font-weight="700" fill="#1e3a5f">带宽饱和平台 (BtlBw)</text>
+
+              <!-- RTT curve (rust red) -->
+              <path d="M28,84 L104,84 L196,46 L228,32" fill="none" stroke="#9a3412" stroke-width="1.2" stroke-dasharray="3,1.5"/>
+              <text x="66" y="80" text-anchor="middle" font-size="5.3" fill="#6b7280">minRTT 基线</text>
+              <text x="152" y="83" text-anchor="middle" font-size="5.4" fill="#9a3412">排队膨胀 Bufferbloat</text>
+
+              <!-- BBR operating point -->
+              <circle cx="104" cy="30" r="3.1" fill="#166534" stroke="#ffffff" stroke-width="0.8"/>
+              <rect x="82" y="37" width="48" height="13.5" rx="2" fill="#f0fdf4" stroke="#166534" stroke-width="0.6"/>
+              <text x="106" y="45.8" text-anchor="middle" font-size="5.4" font-weight="700" fill="#166534">BBR 工作点</text>
+
+              <!-- CUBIC sawtooth zone -->
+              <path d="M168,35 L182,30 L196,26 L184,36 L196,30" fill="none" stroke="#9a3412" stroke-width="1.0"/>
+              <rect x="172" y="56" width="58" height="13.5" rx="2" fill="#fff7ed" stroke="#9a3412" stroke-width="0.6"/>
+              <text x="201" y="64.8" text-anchor="middle" font-size="5.4" font-weight="700" fill="#9a3412">CUBIC 锯齿区</text>
+
+              <!-- Top legend -->
+              <line x1="126" y1="8" x2="138" y2="8" stroke="#1e3a5f" stroke-width="1.3"/>
+              <text x="141" y="10" font-size="5.3" fill="#1e3a5f">吞吐率</text>
+              <line x1="176" y1="8" x2="188" y2="8" stroke="#9a3412" stroke-width="1.2" stroke-dasharray="2.5,1.2"/>
+              <text x="191" y="10" font-size="5.3" fill="#9a3412">排队 RTT</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="formula-strip">
+          <strong>管道吞吐公式</strong>：<span class="code-inline">BDP = BW × RTT</span>；单流吞吐 <span class="code-inline">≤ min(cwnd, rwnd) / RTT</span>。例：1Gbps × 40ms ⇒ BDP = <strong>5 MB</strong>，必开 <span class="code-inline">tcp_window_scaling=1</span> 突破 64KB 天花板。
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>四大隐形长尾延迟陷阱</span><span class="sub-label">LATENCY TRAPS</span></div>
+          <ul class="bullets">
+            <li><strong>Nagle + Delayed ACK (40ms)</strong>：连续小包写遇延迟确认触发 40ms 死等；RPC/网关/DB 驱动必设 <span class="code-inline">TCP_NODELAY=1</span>。</li>
+            <li><strong>空闲回退慢启动</strong>：<span class="code-inline">tcp_slow_start_after_idle=1</span> 使长连接空闲超 1 个 RTO 后 <span class="code-inline">cwnd</span> 跌回初始值，突刺 P99 飙升。</li>
+            <li><strong>重传与 RTO 退避</strong>：3 次 DupACK 触发快速重传（SACK/RACK）；尾包丢失靠 TLP，否则跌入最小 <strong>200ms</strong> 指数 RTO 退避。</li>
+            <li><strong>Pacing 与队列规则</strong>：BBR 强依赖 <span class="code-inline">fq</span> 做微秒级平滑发包，若留 <span class="code-inline">pfifo_fast</span> 易发突发丢包与延迟抖动。</li>
+          </ul>
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>滑动窗口与缓冲自动调节</span><span class="sub-label">AUTOTUNING</span></div>
+          <div class="formula-strip ok">
+            <strong>动态缓冲机制</strong>：<span class="code-inline">tcp_rmem / wmem</span> 三元组（min/default/max）由内核按速率动态扩缩；应用显式调用 <span class="code-inline">SO_RCVBUF</span> 会<strong>禁用</strong>自动调优！抓包见 <span class="code-inline">ZeroWindow</span> 必查接收端消费阻塞。
+          </div>
+        </div>
+
+        <table class="ref-table">
+          <caption>主流拥塞控制算法选型对照表</caption>
+          <thead>
+            <tr><th style="width:19%">算法</th><th style="width:33%">核心反馈信号</th><th style="width:48%">适用场景与工程取舍</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>CUBIC</td><td>丢包（三次函数增长）</td><td>Linux 默认，低丢包内网稳健；公网高丢包吞吐骤降</td></tr>
+            <tr><td>BBR</td><td>实测 BtlBw + minRTT</td><td>跨地域/公网弱网首选，须配 <span class="code-inline">default_qdisc=fq</span></td></tr>
+            <tr><td>DCTCP</td><td>交换机 ECN 显式标记</td><td>数据中心超低延迟内网，需全链路交换机支持 ECN</td></tr>
+            <tr><td>Reno</td><td>丢包（线性 AIMD）</td><td>经典基准模型，高 BDP 管道窗口恢复极其缓慢</td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <!-- COLUMN 04 -->
+      <article class="col">
+        <div class="col-head"><span class="col-num">04</span><h2 class="col-title">线上调优红线与排障决策</h2></div>
+
+        <div class="block">
+          <div class="block-title"><span>四层二分故障排障流</span><span class="sub-label">TRIAGE FLOW</span></div>
+          <div class="fig-box">
+            <svg viewBox="0 0 248 90" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arr4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto">
+                  <path d="M0,1 L7,4 L0,7 z" fill="#1e3a5f"/>
+                </marker>
+              </defs>
+              <!-- Step 1 -->
+              <rect x="4" y="5" width="112" height="33" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.75"/>
+              <rect x="4" y="5" width="18" height="33" rx="1" fill="#1e3a5f"/>
+              <text x="13" y="24" text-anchor="middle" font-size="6.0" font-weight="700" fill="#ffffff">L1</text>
+              <text x="27" y="16" font-size="6.0" font-weight="700" fill="#111827">网卡 / 驱动层</text>
+              <text x="27" y="25.5" font-size="5.4" fill="#374151">ethtool -S / softnet_stat</text>
+              <text x="27" y="34" font-size="5.3" fill="#9a3412">查 Ring 丢包与单核软中断</text>
+
+              <line x1="116" y1="21.5" x2="128" y2="21.5" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr4)"/>
+
+              <!-- Step 2 -->
+              <rect x="130" y="5" width="114" height="33" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.75"/>
+              <rect x="130" y="5" width="18" height="33" rx="1" fill="#1e3a5f"/>
+              <text x="139" y="24" text-anchor="middle" font-size="6.0" font-weight="700" fill="#ffffff">L2</text>
+              <text x="153" y="16" font-size="6.0" font-weight="700" fill="#111827">队列 / 内核协议栈</text>
+              <text x="153" y="25.5" font-size="5.4" fill="#374151">ss -lnt / nstat -az</text>
+              <text x="153" y="34" font-size="5.3" fill="#9a3412">查 ListenOverflow / 缓冲丢包</text>
+
+              <!-- Down connector -->
+              <path d="M187,38 L187,44.5 L60,44.5 L60,50" fill="none" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr4)"/>
+
+              <!-- Step 3 -->
+              <rect x="4" y="51" width="112" height="33" rx="2" fill="#ffffff" stroke="#1e3a5f" stroke-width="0.75"/>
+              <rect x="4" y="51" width="18" height="33" rx="1" fill="#1e3a5f"/>
+              <text x="13" y="70" text-anchor="middle" font-size="6.0" font-weight="700" fill="#ffffff">L3</text>
+              <text x="27" y="62" font-size="6.0" font-weight="700" fill="#111827">拥塞 / 链路抓包</text>
+              <text x="27" y="71.5" font-size="5.4" fill="#374151">ss -tin / tcpdump / mtr</text>
+              <text x="27" y="80" font-size="5.3" fill="#9a3412">定位 RTT 飙升、重传与零窗</text>
+
+              <line x1="116" y1="67.5" x2="128" y2="67.5" stroke="#1e3a5f" stroke-width="0.8" marker-end="url(#arr4)"/>
+
+              <!-- Step 4 -->
+              <rect x="130" y="51" width="114" height="33" rx="2" fill="#f0fdf4" stroke="#166534" stroke-width="0.75"/>
+              <rect x="130" y="51" width="18" height="33" rx="1" fill="#166534"/>
+              <text x="139" y="70" text-anchor="middle" font-size="6.0" font-weight="700" fill="#ffffff">L4</text>
+              <text x="153" y="62" font-size="6.0" font-weight="700" fill="#166534">应用 / epoll 消费层</text>
+              <text x="153" y="71.5" font-size="5.4" fill="#374151">perf / strace / ss -p</text>
+              <text x="153" y="80" font-size="5.3" fill="#166534">查线程阻塞、GC 停顿与 FD 上限</text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="formula-strip warn">
+          <strong>线上调优三大死线</strong>：① <strong>严禁</strong>开启 <span class="code-inline">tcp_tw_recycle</span>（NAT 下时间戳错乱丢 SYN，4.12 已删）；② 勿盲目把 <span class="code-inline">tcp_rmem/wmem</span> 调至数十 MB 诱发海量连接 OOM；③ 勿全局关闭 <span class="code-inline">tcp_timestamps</span>（废除 PAWS 与 tw_reuse）。
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>典型业务场景参数组合拍板</span><span class="sub-label">PROFILES</span></div>
+          <div class="mini-grid">
+            <div class="mini-card">
+              <div class="mini-card-title"><span>高并发短连接网关</span><span class="pill">低延迟</span></div>
+              <div class="mini-card-desc">扩 <span class="code-inline">somaxconn=32768</span> 与端口池；开 <span class="code-inline">SO_REUSEPORT</span> + <span class="code-inline">TCP_NODELAY</span>；关空闲慢启动。</div>
+            </div>
+            <div class="mini-card">
+              <div class="mini-card-title"><span>跨地域大带宽传输</span><span class="pill">高吞吐</span></div>
+              <div class="mini-card-desc">切 <span class="code-inline">fq</span> + <span class="code-inline">bbr</span>；按 <span class="code-inline">2×BDP</span> 设 rmem/wmem 上限；开 <span class="code-inline">tcp_mtu_probing=1</span> 防黑洞。</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="block block-sep">
+          <div class="block-title"><span>eBPF 观测与灰度变更铁律</span><span class="sub-label">OBSERVABILITY</span></div>
+          <ul class="bullets">
+            <li><strong>无侵入内核追踪</strong>：用 BCC/bpftrace（<span class="code-inline">tcpretrans</span> / <span class="code-inline">tcpdrop</span> / <span class="code-inline">tcplife</span>）直挂 <span class="code-inline">kfree_skb</span>，秒级定位丢包函数栈。</li>
+            <li><strong>增量基线核对</strong>：先看 <span class="code-inline">mpstat -P ALL 1</span> 单核 <span class="code-inline">%soft</span> 与 <span class="code-inline">ss -s</span> 状态分布，再取 <span class="code-inline">nstat</span> 增量计数对比。</li>
+            <li><strong>单变量灰度持久化</strong>：参数写入 <span class="code-inline">/etc/sysctl.d/99-net.conf</span>，单机灰度每次仅改 1 组变量对照 P99 与重传率。</li>
+          </ul>
+        </div>
+
+        <table class="ref-table">
+          <caption>线上急救命令与核心 sysctl 拍板</caption>
+          <thead>
+            <tr><th style="width:33%">排查目标 / 参数</th><th style="width:67%">推荐配置 / 一线命令</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>全连接积压</td><td><span class="code-inline">ss -lnt</span>；<span class="code-inline">net.core.somaxconn=32768</span></td></tr>
+            <tr><td>丢包与重传</td><td><span class="code-inline">nstat -az TcpRetransSegs TcpExtListenOverflows</span></td></tr>
+            <tr><td>单流拥塞剖析</td><td><span class="code-inline">ss -tin dst :443</span>（看 cwnd/rtt/retrans/pacing）</td></tr>
+            <tr><td>BBR 与慢启动</td><td><span class="code-inline">default_qdisc=fq</span>；<span class="code-inline">congestion_control=bbr</span>；<span class="code-inline">slow_start_after_idle=0</span></td></tr>
+            <tr><td>FD 与端口池</td><td><span class="code-inline">ulimit -n 1048576</span>；<span class="code-inline">ip_local_port_range=10240 65535</span></td></tr>
+          </tbody>
+        </table>
+      </article>
+
+    </section>
+
+    <footer class="footer">
+      <div class="legend-items">
+        <span><strong>BDP</strong> 带宽时延积</span>
+        <span><strong>NAPI</strong> 轮询收包机制</span>
+        <span><strong>RSS</strong> 网卡多队列哈希</span>
+        <span><strong>cwnd/rwnd</strong> 拥塞/接收窗口</span>
+        <span><strong>RTO</strong> 重传超时</span>
+        <span><strong>PAWS</strong> 防序号回绕</span>
+      </div>
+      <div class="source-note">A4 Landscape (297×210mm) · 1-Page Print · a4-panorama-sheet</div>
+    </footer>
+  </main>
+</div>
+
+</body>
+</html>
