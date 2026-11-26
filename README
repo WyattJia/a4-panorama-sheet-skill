@@ -1,0 +1,179 @@
+a4-panorama-sheet
+=================
+
+Agent skill for distilling complex technical topics, codebases, books,
+papers, interview prep, or architecture proposals into ultra-dense,
+print-ready A4 landscape reference sheets (297mm x 210mm).
+
+Each run produces three zero-dependency local artifacts:
+
+  - Self-contained HTML source (no external fonts, images, or CDN scripts)
+  - Print-ready vector PDF (exact 1-page or 2-page A4 landscape, 841.9 x 595 pts)
+  - 260 DPI PNG preview(s) for mandatory pixel-level visual inspection
+
+
+WHAT IT DOES
+------------
+
+  1. Locked A4 Landscape Geometry
+     Uses @page { size: A4 landscape; margin: 0; } and fixed 297mm x 210mm
+     sheet containers. Supports 1-page single-sided (4 columns) or 2-page
+     duplex (8 columns on one physical sheet), preventing page drift and
+     blank trailing pages.
+
+  2. Swiss Engineering Typography
+     Pure white paper (#ffffff), restrained blueprint navy (#1e3a5f), and
+     muted rust-red warnings (#9a3412). Designed for crisp legibility on
+     both monochrome and color laser printers.
+
+  3. Inline Vector SVG + Bottom-Aligned Three-Line Tables
+     Each column combines top-level SVG architecture/mechanism diagrams,
+     middle quantitative formulas or comparison cards, and a bottom-aligned
+     reference table. Grid tracks use minmax(0, ...) with column overflow
+     guards so tables never collide across column boundaries.
+
+  4. Headless Chrome Export + Visual Verification Loop
+     The bundled scripts/render-a4-panorama.sh (macOS and Linux) renders
+     vector PDF via headless Chrome/Chromium, validates exact page count
+     and A4 dimensions via pdfinfo, and rasterizes 260 DPI PNGs via
+     pdftoppm so the agent inspects every page for clipping or overlap.
+
+
+EXAMPLE
+-------
+
+A pure technical reference example ("Linux High-Concurrency Network Stack
+and TCP Tuning", 1-page A4 landscape, 4 columns, 4 inline SVG diagrams)
+is included under examples/:
+
+    examples/example.html    Self-contained HTML source
+    examples/example.pdf     Verified A4 landscape vector PDF (1 page)
+    examples/example.png     260 DPI visual inspection preview
+
+
+CONTENT PATTERNS
+----------------
+
+See references/content-patterns.md for the three built-in blueprints:
+
+  - Pattern A: Deep Technical / Book / Codebase Study (1 page, 4 columns)
+    Physical constraints -> core architecture evolution -> key bottlenecks
+    -> distributed deployment trade-offs.
+
+  - Pattern B: Interview / Exam / Onboarding Sprint (2 pages duplex, 8 columns)
+    Front sheet covers core topology, SOPs, and incident mitigation; back
+    sheet covers specialized deep dives, toolchain comparisons, and quick
+    talking points.
+
+  - Pattern C: Architecture RFC / Postmortem One-Pager (1 page, 4 columns)
+    Problem baseline -> options matrix -> target design -> risk redlines
+    and rollout milestones.
+
+
+REPOSITORY LAYOUT
+-----------------
+
+    a4-panorama-sheet-skill/
+    |-- README                             This file
+    |-- LICENSE                            MIT License
+    |-- SKILL.md                           Agent skill instructions and workflow
+    |-- references/
+    |   |-- content-patterns.md            Three cross-domain layout blueprints
+    |   `-- design-system-and-layout.md    Typography, colors, and overflow rules
+    |-- resources/
+    |   `-- template-a4-landscape.html     Reusable A4 landscape HTML skeleton
+    |-- scripts/
+    |   `-- render-a4-panorama.sh          PDF export, validation, and PNG render
+    `-- examples/
+        |-- example.html                   Linux TCP tuning example source
+        |-- example.pdf                    Rendered vector PDF
+        `-- example.png                    Rendered 260 DPI PNG preview
+
+
+REQUIREMENTS
+------------
+
+Local installation of Google Chrome or Chromium, plus poppler utilities
+(pdfinfo and pdftoppm).
+
+macOS (Homebrew):
+
+    brew install --cask google-chrome
+    brew install poppler
+
+Debian / Ubuntu:
+
+    sudo apt-get update
+    sudo apt-get install -y chromium poppler-utils
+
+RHEL / Fedora:
+
+    sudo dnf install -y chromium poppler-utils
+
+If Chrome/Chromium lives in a non-standard path, override CHROME_BIN:
+
+    CHROME_BIN=/path/to/chrome bash ./scripts/render-a4-panorama.sh sheet.html 1
+
+
+INSTALLATION
+------------
+
+The repository root follows the standard Agent Skill directory layout.
+Clone directly into the skills directory of your agent client:
+
+Generic (~/.agents/skills/):
+
+    git clone https://github.com/WyattJia/a4-panorama-sheet-skill.git \
+      ~/.agents/skills/a4-panorama-sheet
+
+Antigravity (~/.gemini/config/skills/):
+
+    git clone https://github.com/WyattJia/a4-panorama-sheet-skill.git \
+      ~/.gemini/config/skills/a4-panorama-sheet
+
+Claude Code (~/.claude/skills/):
+
+    git clone https://github.com/WyattJia/a4-panorama-sheet-skill.git \
+      ~/.claude/skills/a4-panorama-sheet
+
+Codex (~/.codex/skills/):
+
+    git clone https://github.com/WyattJia/a4-panorama-sheet-skill.git \
+      ~/.codex/skills/a4-panorama-sheet
+
+Alternatively, clone once into ~/.agents/skills/a4-panorama-sheet and
+symlink it into each client directory:
+
+    ln -s ~/.agents/skills/a4-panorama-sheet ~/.gemini/config/skills/a4-panorama-sheet
+    ln -s ~/.agents/skills/a4-panorama-sheet ~/.claude/skills/a4-panorama-sheet
+    ln -s ~/.agents/skills/a4-panorama-sheet ~/.codex/skills/a4-panorama-sheet
+
+
+USAGE
+-----
+
+Once installed, ask your agent to generate a 1-page or 2-page A4 panorama
+cheatsheet. Example prompts:
+
+    "Distill chapters 5-9 of Designing Data-Intensive Applications into a
+     1-page A4 landscape panorama cheatsheet with PDF and PNG output."
+
+    "Read this codebase and create a printable A4 landscape architecture
+     and troubleshooting cheatsheet."
+
+    "Build a 2-page duplex A4 printable cheatsheet for Redis high
+     availability, persistence internals, and production tuning."
+
+Manual rendering and validation:
+
+    bash ./scripts/render-a4-panorama.sh path/to/sheet.html 1
+    bash ./scripts/render-a4-panorama.sh path/to/duplex.html 2
+
+Recommended print settings:
+    Paper: A4 | Orientation: Landscape | Margins: None | Background graphics: On
+
+
+LICENSE
+-------
+
+MIT License. See LICENSE for full terms.
